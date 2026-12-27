@@ -166,9 +166,9 @@ class Bot:
                     hh, mm = map(int, slot.split(":"))
                     key = f"slot_{slot}"
                     if (now.hour, now.minute) >= (hh, mm) and get_meta(conn, key) != now.date().isoformat():
-                        set_meta(conn, key, now.date().isoformat())
                         log.info("scheduled run %s", slot)
                         self.run_check()
+                        set_meta(conn, key, now.date().isoformat())
             except Exception:
                 log.exception("scheduler error")
             time.sleep(30)
