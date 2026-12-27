@@ -144,6 +144,8 @@ class Bot:
                 self.tg.send(cid, f"<b>Parkside-Check {today.strftime('%d.%m.%Y')}</b>\n\n" + "\n\n".join(blocks))
             elif cid == force_chat:
                 self.tg.send(cid, f"Geprüft: {result.products} Artikel, nichts Neues auf Tiefstpreis.")
+        if not conn.execute("SELECT 1 FROM chats").fetchone():
+            return
         tracker.mark_campaigns_notified(
             conn, [c["id"] for c in result.new_campaigns] + [c["id"] for c in result.unparsed_campaigns]
         )

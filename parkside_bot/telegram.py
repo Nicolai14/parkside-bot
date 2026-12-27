@@ -11,8 +11,8 @@ class Telegram:
         self.base = f"https://api.telegram.org/bot{token}"
         self.session = requests.Session()
 
-    def call(self, method: str, timeout: int = 30, **params):
-        r = self.session.post(f"{self.base}/{method}", json=params, timeout=timeout)
+    def call(self, method: str, http_timeout: int = 30, **params):
+        r = self.session.post(f"{self.base}/{method}", json=params, timeout=http_timeout)
         data = r.json()
         if not data.get("ok"):
             raise RuntimeError(f"telegram {method}: {data.get('description')}")
@@ -22,7 +22,7 @@ class Telegram:
         params = {"timeout": timeout, "allowed_updates": ["message"]}
         if offset is not None:
             params["offset"] = offset
-        return self.call("getUpdates", timeout=timeout + 10, **params)
+        return self.call("getUpdates", http_timeout=timeout + 10, **params)
 
     def send(self, chat_id: int, text: str) -> None:
         for chunk in split(text):

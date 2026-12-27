@@ -11,7 +11,7 @@ from parkside_bot.backfill import snapshot_price  # noqa: E402
 from parkside_bot.campaigns import parse_terms  # noqa: E402
 from parkside_bot.db import connect  # noqa: E402
 from parkside_bot.lidl import Product, is_20v, model_key  # noqa: E402
-from parkside_bot.telegram import split  # noqa: E402
+from parkside_bot.telegram import Telegram, split  # noqa: E402
 
 TERMS = (
     "60 30%-Rabatt auf ausgewählte PARKSIDE Performance Artikel: Angebot ausschließlich für Lidl Plus "
@@ -49,6 +49,20 @@ class ParsingTest(unittest.TestCase):
         )
         self.assertEqual(snapshot_price(body, "100407757"), 19.99)
         self.assertIsNone(snapshot_price(body, "999"))
+
+    def test_get_updates_passes_timeouts(self):
+        tg = Telegram("x")
+        seen = {}
+
+        def fake_call(method, http_timeout=30, **params):
+            seen.update(method=method, http_timeout=http_timeout, **params)
+            return []
+
+        tg.call = fake_call
+        tg.get_updates(5, timeout=50)
+        self.assertEqual(seen["http_timeout"], 60)
+        self.assertEqual(seen["timeout"], 50)
+        self.assertEqual(seen["offset"], 5)
 
     def test_split(self):
         text = "\n\n".join("x" * 1500 for _ in range(5))
