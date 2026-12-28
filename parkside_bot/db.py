@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS products (
     model_key TEXT NOT NULL,
     is_20v INTEGER NOT NULL,
     url TEXT NOT NULL,
+    image TEXT,
     first_seen TEXT NOT NULL,
     last_seen TEXT NOT NULL
 );
@@ -81,7 +82,14 @@ def connect(path: str) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")
     conn.executescript(SCHEMA)
+    migrate(conn)
     return conn
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    columns = {r["name"] for r in conn.execute("PRAGMA table_info(products)")}
+    if "image" not in columns:
+        conn.execute("ALTER TABLE products ADD COLUMN image TEXT")
 
 
 @contextmanager

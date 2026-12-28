@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 
 SCOPES = {"20v": "nur 20V-System", "performance": "nur PARKSIDE PERFORMANCE", "alle": "alle Parkside-Artikel"}
 REALERT_DAYS = 30
+MAX_ITEM_MESSAGES = 10
 COMMANDS = [
     ("deals", "Aktuelle Rabatte (optional: Suchbegriff)"),
     ("tiefs", "Was ist heute auf Tiefstpreis?"),
@@ -116,11 +117,12 @@ class Bot:
         for chat in conn.execute("SELECT * FROM chats").fetchall():
             cid = chat["chat_id"]
             watches = [r["term"] for r in conn.execute("SELECT term FROM watches WHERE chat_id=?", (cid,))]
-            blocks = []
+            notices: list[str] = []
+            lows: list[tracker.Low] = []
             for c in result.new_campaigns:
-                blocks.append("Neue Aktion erkannt:\n" + campaign_block(self.campaign_row(c["id"], conn)))
+                notices.append("Neue Aktion erkannt:\n" + campaign_block(self.campaign_row(c["id"], conn)))
             for c in result.unparsed_campaigns:
-                blocks.append(
+                notices.append(
                     "❓ Aktion gefunden, Rabatt/Zeitraum aber nicht automatisch lesbar:\n"
                     f'<a href="{escape(c["url"] or "", quote=True)}">{escape(c["title"])}</a>\n'
                     "Bitte mit /coupon eintragen."
@@ -139,16 +141,28 @@ class Bot:
                        ON CONFLICT(chat_id, erp, effective) DO UPDATE SET day=excluded.day""",
                     (cid, lo.erp, lo.effective, d),
                 )
-                blocks.append(low_block(lo))
-            if blocks:
-                self.tg.send(cid, f"<b>Parkside-Check {today.strftime('%d.%m.%Y')}</b>\n\n" + "\n\n".join(blocks))
-            elif cid == force_chat:
+                lows.append(lo)
+            if notices:
+                self.tg.send(cid, "\n\n".join(notices))
+            self.send_lows(cid, lows)
+            if not notices and not lows and cid == force_chat:
                 self.tg.send(cid, f"Geprüft: {result.products} Artikel, nichts Neues auf Tiefstpreis.")
         if not conn.execute("SELECT 1 FROM chats").fetchone():
             return
         tracker.mark_campaigns_notified(
             conn, [c["id"] for c in result.new_campaigns] + [c["id"] for c in result.unparsed_campaigns]
         )
+
+    def send_lows(self, chat_id: int, lows: list[tracker.Low]) -> None:
+        """One compact message per article so each can carry its own small product image."""
+        for lo in lows[:MAX_ITEM_MESSAGES]:
+            self.tg.send(chat_id, low_block(lo), image=lo.image)
+        if len(lows) > MAX_ITEM_MESSAGES:
+            rest = lows[MAX_ITEM_MESSAGES:]
+            self.tg.send(
+                chat_id,
+                f"… und {len(rest)} weitere:\n" + "\n".join(f"• {link(lo.title, lo.url)} {eur(lo.effective)}" for lo in rest),
+            )
 
     def campaign_row(self, cid: str, conn: sqlite3.Connection | None = None) -> sqlite3.Row:
         return (conn or self.conn).execute(
@@ -290,7 +304,7 @@ class Bot:
         if not lows:
             self.tg.send(chat_id, f"Nichts auf Tiefstpreis (mind. {self.cfg.min_history_days} Tage Daten nötig).")
             return
-        self.tg.send(chat_id, "\n\n".join(low_block(lo) for lo in lows[:30]))
+        self.send_lows(chat_id, lows)
 
     def cmd_preis(self, chat_id: int, arg: str) -> None:
         if not arg:

@@ -28,6 +28,7 @@ class Low:
     hist_since: str
     strict: bool
     model_min: float | None
+    image: str | None = None
 
 
 @dataclass
@@ -108,12 +109,14 @@ def record_prices(conn: sqlite3.Connection, products: list[Product], today: date
         for p in products:
             c = campaign_for(conn, p.title, p.product_id, active)
             conn.execute(
-                """INSERT INTO products(erp, product_id, title, brand, model_key, is_20v, url, first_seen, last_seen)
-                   VALUES(?,?,?,?,?,?,?,?,?)
+                """INSERT INTO products(erp, product_id, title, brand, model_key, is_20v, url, image,
+                                       first_seen, last_seen)
+                   VALUES(?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(erp) DO UPDATE SET title=excluded.title, brand=excluded.brand,
                      model_key=excluded.model_key, is_20v=excluded.is_20v, url=excluded.url,
+                     image=COALESCE(excluded.image, products.image),
                      product_id=excluded.product_id, last_seen=excluded.last_seen""",
-                (p.erp, p.product_id, p.title, p.brand, p.model_key, int(p.is_20v), p.url, d, d),
+                (p.erp, p.product_id, p.title, p.brand, p.model_key, int(p.is_20v), p.url, p.image, d, d),
             )
             conn.execute(
                 """INSERT INTO prices(erp, day, source, price, old_price, effective, campaign_id, available)
@@ -165,7 +168,7 @@ def find_lows(conn: sqlite3.Connection, today: date, min_history_days: int) -> l
     """Articles whose effective price today is at or below everything seen before."""
     d = today.isoformat()
     rows = conn.execute(
-        """SELECT pr.*, po.title, po.url, po.is_20v, po.brand, po.model_key,
+        """SELECT pr.*, po.title, po.url, po.image, po.is_20v, po.brand, po.model_key,
                   c.title AS c_title, c.end AS c_end, c.pct AS c_pct
            FROM prices pr
            JOIN products po ON po.erp = pr.erp
@@ -211,6 +214,7 @@ def find_lows(conn: sqlite3.Connection, today: date, min_history_days: int) -> l
                 hist_since=hist["since"],
                 strict=r["effective"] < hist_min,
                 model_min=model_min,
+                image=r["image"],
             )
         )
     lows.sort(key=lambda lo: (not lo.strict, lo.effective / lo.price if lo.price else 1))

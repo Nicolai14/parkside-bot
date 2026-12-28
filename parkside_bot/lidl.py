@@ -36,6 +36,7 @@ class Product:
     old_price: float | None
     url: str
     available: bool
+    image: str | None = None
 
     @property
     def model_key(self) -> str:
@@ -61,6 +62,15 @@ def is_20v(title: str) -> bool:
     return bool(re.search(r"20\s?V\b|20-Li\b|\bPAPS? 20\d", title))
 
 
+def _small_image(gd: dict) -> str | None:
+    for img in gd.get("imageList_V2") or []:
+        for variant in img.get("variants") or []:
+            sizes = variant.get("sizes") or {}
+            if sizes.get("smallUrl") or sizes.get("mediumUrl"):
+                return sizes.get("smallUrl") or sizes.get("mediumUrl")
+    return gd.get("image") or None
+
+
 def _parse_item(item: dict) -> Product | None:
     gd = (item.get("gridbox") or {}).get("data") or {}
     price = gd.get("price") or {}
@@ -76,6 +86,7 @@ def _parse_item(item: dict) -> Product | None:
         old_price=float(price["oldPrice"]) if price.get("oldPrice") else None,
         url=BASE + (gd.get("canonicalUrl") or ""),
         available=bool(stock.get("onlineAvailable")),
+        image=_small_image(gd),
     )
 
 

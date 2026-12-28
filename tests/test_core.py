@@ -10,7 +10,7 @@ from parkside_bot import tracker  # noqa: E402
 from parkside_bot.backfill import snapshot_price  # noqa: E402
 from parkside_bot.campaigns import parse_terms  # noqa: E402
 from parkside_bot.db import connect  # noqa: E402
-from parkside_bot.lidl import Product, is_20v, model_key  # noqa: E402
+from parkside_bot.lidl import Product, _small_image, is_20v, model_key  # noqa: E402
 from parkside_bot.telegram import Telegram, split  # noqa: E402
 
 TERMS = (
@@ -64,6 +64,27 @@ class ParsingTest(unittest.TestCase):
         self.assertEqual(seen["timeout"], 50)
         self.assertEqual(seen["offset"], 5)
 
+    def test_small_image_prefers_small_variant(self):
+        gd = {
+            "image": "https://x/big.jpg",
+            "imageList_V2": [{"variants": [{"sizes": {"mediumUrl": "https://x/m.jpg", "smallUrl": "https://x/s.jpg"}}]}],
+        }
+        self.assertEqual(_small_image(gd), "https://x/s.jpg")
+        self.assertEqual(_small_image({"image": "https://x/big.jpg"}), "https://x/big.jpg")
+        self.assertIsNone(_small_image({}))
+
+    def test_send_uses_small_preview_for_image(self):
+        tg = Telegram("x")
+        calls = []
+        tg.call = lambda method, http_timeout=30, **params: calls.append(params)
+        tg.send(1, "hallo", image="https://x/s.jpg")
+        tg.send(1, "ohne bild")
+        self.assertEqual(
+            calls[0]["link_preview_options"],
+            {"url": "https://x/s.jpg", "prefer_small_media": True, "show_above_text": False},
+        )
+        self.assertEqual(calls[1]["link_preview_options"], {"is_disabled": True})
+
     def test_split(self):
         text = "\n\n".join("x" * 1500 for _ in range(5))
         parts = split(text)
@@ -89,6 +110,29 @@ class LowDetectionTest(unittest.TestCase):
 
     def seed(self, day, price):
         tracker.record_prices(self.conn, [product(price)], date.fromisoformat(day))
+
+    def test_migration_adds_image_column(self):
+        import sqlite3
+        path = self.tmp.name + ".old"
+        old = sqlite3.connect(path)
+        old.execute("CREATE TABLE products (erp TEXT PRIMARY KEY, product_id INTEGER NOT NULL, title TEXT NOT NULL, "
+                    "brand TEXT NOT NULL, model_key TEXT NOT NULL, is_20v INTEGER NOT NULL, url TEXT NOT NULL, "
+                    "first_seen TEXT NOT NULL, last_seen TEXT NOT NULL)")
+        old.commit()
+        old.close()
+        conn = connect(path)
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(products)")}
+        conn.close()
+        os.unlink(path)
+        self.assertIn("image", cols)
+
+    def test_low_carries_image(self):
+        p = product(59.99)
+        p.image = "https://x/s.jpg"
+        tracker.record_prices(self.conn, [p], date(2026, 8, 1))
+        tracker.record_prices(self.conn, [p], date(2026, 12, 27))
+        lows = tracker.find_lows(self.conn, date(2026, 12, 27), 14)
+        self.assertEqual(lows[0].image, "https://x/s.jpg")
 
     def test_needs_history(self):
         self.seed("2026-12-20", 69.99)

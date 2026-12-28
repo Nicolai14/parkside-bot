@@ -24,15 +24,22 @@ class Telegram:
             params["offset"] = offset
         return self.call("getUpdates", http_timeout=timeout + 10, **params)
 
-    def send(self, chat_id: int, text: str) -> None:
-        for chunk in split(text):
+    def send(self, chat_id: int, text: str, image: str | None = None) -> None:
+        """Send HTML text; an image URL is shown as a small preview thumbnail next to the text."""
+        chunks = split(text)
+        for i, chunk in enumerate(chunks):
+            preview = (
+                {"url": image, "prefer_small_media": True, "show_above_text": False}
+                if image and i == len(chunks) - 1
+                else {"is_disabled": True}
+            )
             try:
                 self.call(
                     "sendMessage",
                     chat_id=chat_id,
                     text=chunk,
                     parse_mode="HTML",
-                    disable_web_page_preview=True,
+                    link_preview_options=preview,
                 )
             except (RuntimeError, requests.RequestException) as e:
                 log.error("send to %s failed: %s", chat_id, e)
