@@ -270,7 +270,7 @@ class Bot:
         elif scope == "performance":
             where.append("po.brand='PARKSIDE PERFORMANCE'")
         rows = self.conn.execute(
-            f"""SELECT pr.*, po.title, po.url, c.pct AS c_pct,
+            f"""SELECT pr.*, po.title, po.url, po.image, c.pct AS c_pct,
                        (SELECT MIN(p2.effective) FROM prices p2 WHERE p2.erp=pr.erp AND p2.day<pr.day) AS hist_min
                 FROM prices pr JOIN products po ON po.erp=pr.erp
                 LEFT JOIN campaigns c ON c.id=pr.campaign_id
@@ -281,14 +281,22 @@ class Bot:
         if not rows:
             self.tg.send(chat_id, "Keine reduzierten Artikel gefunden.")
             return
-        lines = [f"<b>Rabatte am {short_date(day)}</b> ({len(rows)})"]
-        for r in rows:
+        def deal_line(r: sqlite3.Row) -> str:
             ref = r["old_price"] or r["price"]
             pct = round((1 - r["effective"] / ref) * 100)
             mark = " 🏆" if r["hist_min"] is not None and r["effective"] <= r["hist_min"] else ""
             extra = f" (inkl. {r['c_pct']:g} % Coupon)" if r["c_pct"] else ""
-            lines.append(f"• {link(r['title'], r['url'])}\n  <b>{eur(r['effective'])}</b> statt {eur(ref)} −{pct} %{extra}{mark}")
-        self.tg.send(chat_id, "\n".join(lines))
+            return f"<b>{eur(r['effective'])}</b> statt {eur(ref)} −{pct} %{extra}{mark}"
+
+        self.tg.send(chat_id, f"<b>Rabatte am {short_date(day)}</b>: {len(rows)} Artikel, die besten zuerst")
+        for r in rows[:MAX_ITEM_MESSAGES]:
+            self.tg.send(chat_id, f"{link(r['title'], r['url'])}\n{deal_line(r)}", image=r["image"])
+        rest = rows[MAX_ITEM_MESSAGES:]
+        if rest:
+            self.tg.send(
+                chat_id,
+                f"… und {len(rest)} weitere:\n" + "\n".join(f"• {link(r['title'], r['url'])}\n  {deal_line(r)}" for r in rest),
+            )
 
     def cmd_tiefs(self, chat_id: int, arg: str) -> None:
         day = self.latest_day()
